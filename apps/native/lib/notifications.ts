@@ -51,7 +51,22 @@ export async function registerForPushNotificationsAsync() {
     return null;
   }
 
-  const projectId = Constants.expoConfig?.extra?.eas?.projectId;
-  const token = await Notifications.getExpoPushTokenAsync(projectId ? { projectId } : undefined);
-  return token.data;
+  const projectId =
+    Constants.expoConfig?.extra?.eas?.projectId ??
+    process.env.EXPO_PUBLIC_EAS_PROJECT_ID;
+  const isValidProjectId =
+    typeof projectId === "string" &&
+    projectId.trim().length > 0 &&
+    projectId !== "your-eas-project-id";
+
+  if (!isValidProjectId) {
+    return null;
+  }
+
+  try {
+    const token = await Notifications.getExpoPushTokenAsync({ projectId });
+    return token.data;
+  } catch {
+    return null;
+  }
 }

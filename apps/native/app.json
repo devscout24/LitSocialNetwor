@@ -1,7 +1,7 @@
 {
   "expo": {
-    "name": "Lit-SocialNetwor",
-    "slug": "Lit-SocialNetwor",
+    "name": "LIT Social",
+    "slug": "lit-social",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
@@ -9,7 +9,7 @@
     "userInterfaceStyle": "dark",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.betterfullstack.lit.socialnetwor",
+      "bundleIdentifier": "com.litsocial.app",
       "newArchEnabled": true
     },
     "android": {
@@ -20,7 +20,7 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.betterfullstack.lit.socialnetwor",
+      "package": "com.litsocial.app",
       "newArchEnabled": true,
       "statusBar": {
         "barStyle": "light-content",
@@ -36,16 +36,8 @@
       "output": "static",
       "favicon": "./assets/images/favicon.png"
     },
-    "updates": {
-      "url": "https://u.expo.dev/your-eas-project-id"
-    },
     "runtimeVersion": {
       "policy": "appVersion"
-    },
-    "extra": {
-      "eas": {
-        "projectId": "your-eas-project-id"
-      }
     },
     "plugins": [
       "expo-router",
@@ -73,6 +65,20 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "5150a897-fe51-4445-ae47-c5240c1b4590"
+      }
+    },
+    "owner": "hasnat1997s-team",
+    "updates": {
+      "url": "https://u.expo.dev/5150a897-fe51-4445-ae47-c5240c1b4590"
     }
   }
 }

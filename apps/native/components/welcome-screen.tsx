@@ -1,12 +1,15 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Animated,
+  BackHandler,
   Easing,
   Image,
   ImageSourcePropType,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -21,8 +24,30 @@ import Svg, {
   Stop,
 } from "react-native-svg";
 
+import {
+  CreateEventFlow,
+  type DemoEventItem,
+} from "@/components/create-event-flow";
+import {
+  AddLocationScreen,
+  CreateStoryScreen,
+  CropPictureScreen,
+  TagPeopleScreen,
+} from "@/components/create-flows";
 import { FIGMA_IMAGES, FigmaSvg } from "@/components/figma-assets";
 import { GradientWave } from "@/components/lit-brand";
+import {
+  ProfilePhotoFlow,
+  type ProfilePhotoMode,
+} from "@/components/profile-photo-flow";
+import {
+  HelpCenterScreen,
+  INITIAL_NOTIFICATIONS,
+  NotificationsScreen,
+  RateAppModal,
+  TwoFactorFlow,
+  type DemoNotification,
+} from "@/components/settings-flows";
 import {
   StoryFlameAvatar,
   StoryFlameStage,
@@ -33,13 +58,22 @@ export type MainTab = "home" | "discover" | "events" | "profile";
 export type SubScreen =
   | null
   | "create-post"
+  | "tag-people"
+  | "add-location"
+  | "crop-post"
+  | "create-story"
+  | "create-event"
   | "edit-profile"
   | "vibing"
   | "event-details"
   | "select-ticket"
   | "order-summary"
+  | "ticket-purchased"
   | "ticket-details"
-  | "settings";
+  | "settings"
+  | "two-factor"
+  | "help-center"
+  | "notifications";
 
 export interface FeedPost {
   id: string;
@@ -53,14 +87,29 @@ export interface FeedPost {
   image: ImageSourcePropType;
   hasPagination?: boolean;
   likes: string;
+  likeCount: number;
   isLiked?: boolean;
   comments: number;
   shares: number;
+  taggedPeople?: string[];
+  location?: string;
   linkedEvent?: {
     label: string;
     title: string;
     thumb: ImageSourcePropType;
   };
+}
+
+interface StoryItem {
+  id: string;
+  name: string;
+  avatar: ImageSourcePropType;
+  media: ImageSourcePropType;
+  timeAgo: string;
+  location: string;
+  caption: string;
+  ageHours: number;
+  initialStage: StoryFlameStage;
 }
 
 interface WelcomeScreenProps {
@@ -81,6 +130,7 @@ const INITIAL_POSTS: FeedPost[] = [
     image: FIGMA_IMAGES.post_1,
     hasPagination: true,
     likes: "1.2k",
+    likeCount: 1200,
     isLiked: true,
     comments: 87,
     shares: 87,
@@ -97,34 +147,154 @@ const INITIAL_POSTS: FeedPost[] = [
       username: "maya_vibes",
       avatar: FIGMA_IMAGES.avatar_maya,
     },
-    timeAgo: "2h ago",
+    timeAgo: "5h ago",
     content:
-      "Last night at Neon Nights was amazing! The vibe was electric. Can't wait for the next event!",
+      "Rooftop golden hour sets hit differently when the whole squad pulls up. See you at Warehouse 23!",
     image: FIGMA_IMAGES.post_2,
     hasPagination: false,
-    likes: "1.2k",
-    isLiked: true,
-    comments: 87,
-    shares: 87,
+    likes: "940",
+    likeCount: 940,
+    isLiked: false,
+    comments: 42,
+    shares: 31,
     linkedEvent: {
       label: "Linked Event",
-      title: "Neon Nights: The Underground",
+      title: "Sunset Groove: A Summer Festival",
       thumb: FIGMA_IMAGES.event_thumb,
     },
   },
 ];
 
-const FLAME_STORIES: Array<{
-  id: string;
-  name: string;
-  avatar: ImageSourcePropType;
-  media: ImageSourcePropType;
-  timeAgo: string;
-  location: string;
-  caption: string;
-  ageHours: number;
-  initialStage: StoryFlameStage;
-}> = [
+const INITIAL_EVENTS: DemoEventItem[] = [
+  {
+    id: "evt_1",
+    hostName: "Maya Chen",
+    hostUsername: "maya_vibes",
+    hostAvatar: FIGMA_IMAGES.avatar_maya,
+    timeAgo: "2h ago",
+    title: "Sunset Groove: A Summer Festival",
+    category: "Festival",
+    status: "upcoming",
+    dateLabel: "Sunday, June 21, 2026",
+    timeLabel: "10:00 PM",
+    venue: "Warehouse 23",
+    city: "Brooklyn, NY",
+    goingCount: 342,
+    capacity: 500,
+    startingPrice: 60,
+    isFree: false,
+    rating: "4.8",
+    ratingsCount: 127,
+    about:
+      "The most anticipated underground electronic music event of the year. Three floors of music, immersive visuals, and the city's best DJs. Limited tickets available — arrive early for the rooftop sunset warmup and curated cocktail lounge.",
+    banner: FIGMA_IMAGES.post_1,
+    schedule: [
+      { time: "7:00 PM", title: "Door Open" },
+      { time: "7:30 PM", title: "Opening Act" },
+      { time: "8:30 PM", title: "Main Perform" },
+      { time: "9:30 PM", title: "DJ Session" },
+      { time: "11:00 PM", title: "Event Close" },
+    ],
+    highlights: [
+      "Live Performances",
+      "Food & Drinks",
+      "Parking Available",
+      "18+ Event",
+    ],
+    tiers: [
+      { name: "General Admission", quantity: 300, price: 60 },
+      { name: "VIP Pass", quantity: 150, price: 120 },
+      { name: "VVIP Table (4 Pax)", quantity: 50, price: 200 },
+    ],
+  },
+  {
+    id: "evt_2",
+    hostName: "Emma Wilson",
+    hostUsername: "emma_wilson",
+    hostAvatar: FIGMA_IMAGES.user_emma,
+    timeAgo: "4h ago",
+    title: "Neon Nights: The Underground",
+    category: "Nightlife",
+    status: "upcoming",
+    dateLabel: "Saturday, July 10, 2026",
+    timeLabel: "11:00 PM",
+    venue: "Warehouse 12",
+    city: "Manhattan, NY",
+    goingCount: 289,
+    capacity: 400,
+    startingPrice: 50,
+    isFree: false,
+    rating: "4.9",
+    ratingsCount: 94,
+    about:
+      "Deep house, melodic techno, and custom laser visuals inside an industrial downtown vault. VIP tables include express entry and private lounge access.",
+    banner: FIGMA_IMAGES.event_hero,
+    schedule: [
+      { time: "10:00 PM", title: "Doors & Lounge" },
+      { time: "11:00 PM", title: "Resident DJ" },
+      { time: "12:30 AM", title: "Headline Set" },
+      { time: "3:00 AM", title: "Afterhours" },
+    ],
+    highlights: ["Live Performances", "Food & Drinks", "VIP Lounge", "21+ Event"],
+    tiers: [
+      { name: "General Admission", quantity: 250, price: 50 },
+      { name: "VIP Pass", quantity: 100, price: 110 },
+      { name: "VVIP Table (4 Pax)", quantity: 50, price: 220 },
+    ],
+  },
+  {
+    id: "evt_3",
+    hostName: "Olivia Brown",
+    hostUsername: "olivia_b",
+    hostAvatar: FIGMA_IMAGES.user_olivia,
+    timeAgo: "3w ago",
+    title: "Eclipse of Beats: The Midnight Show",
+    category: "Music",
+    status: "past",
+    dateLabel: "Friday, May 10, 2026",
+    timeLabel: "9:30 PM",
+    venue: "Warehouse 7",
+    city: "Queens, NY",
+    goingCount: 410,
+    capacity: 420,
+    startingPrice: 45,
+    isFree: false,
+    rating: "4.7",
+    ratingsCount: 162,
+    about:
+      "A sold-out spring showcase featuring live synth artists and visual projection mapping across all 4 walls.",
+    banner: FIGMA_IMAGES.post_2,
+    schedule: [
+      { time: "9:30 PM", title: "Doors Open" },
+      { time: "10:30 PM", title: "Live Synth Set" },
+      { time: "12:00 AM", title: "Midnight Headliner" },
+    ],
+    highlights: ["Live Performances", "Food & Drinks", "Parking Available"],
+    tiers: [
+      { name: "General Admission", quantity: 300, price: 45 },
+      { name: "VIP Pass", quantity: 120, price: 95 },
+    ],
+  },
+];
+
+const EVENT_FILTER_CATEGORIES = [
+  "All",
+  "Festival",
+  "Nightlife",
+  "Music",
+  "Party",
+  "Art",
+  "Food",
+];
+
+function formatCompactCount(n: number): string {
+  if (n >= 1000) {
+    return `${(n / 1000).toFixed(1).replace(/\.0$/, "")}k`;
+  }
+  return String(n);
+}
+
+const FLAME_STORIES: StoryItem[] = [
   // Recent story (15m ago): full blazing Figma flame + rising wisps + fast animation
   {
     id: "story_1",
@@ -285,8 +455,78 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
   const [subScreen, setSubScreen] = useState<SubScreen>(null);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
 
-  // Feed & Discover interactive state
+  // Feed, Stories, Events & Interactive Demo State
   const [posts, setPosts] = useState<FeedPost[]>(INITIAL_POSTS);
+  const [stories, setStories] = useState<StoryItem[]>(FLAME_STORIES);
+  const [eventsList, setEventsList] = useState<DemoEventItem[]>(INITIAL_EVENTS);
+  const [selectedEventId, setSelectedEventId] = useState<string>(
+    INITIAL_EVENTS[0].id,
+  );
+  const [eventsTimeFilter, setEventsTimeFilter] = useState<"upcoming" | "past">(
+    "upcoming",
+  );
+  const [eventsCategoryFilter, setEventsCategoryFilter] =
+    useState<string>("All");
+  const [notifications, setNotifications] = useState<DemoNotification[]>(
+    INITIAL_NOTIFICATIONS,
+  );
+  const [userAvatar, setUserAvatar] = useState<ImageSourcePropType>(
+    FIGMA_IMAGES.profile_athik,
+  );
+  const [profilePhotoMode, setProfilePhotoMode] =
+    useState<ProfilePhotoMode | null>(null);
+  const [createMenuOpen, setCreateMenuOpen] = useState(false);
+  const [rateAppOpen, setRateAppOpen] = useState(false);
+  const [deleteAccountOpen, setDeleteAccountOpen] = useState(false);
+  const [twoFaEnabled, setTwoFaEnabled] = useState(false);
+  const [twoFaPhone, setTwoFaPhone] = useState("+88 01720 822674");
+  const [lastOrderCode, setLastOrderCode] = useState("LIT-2026-00482");
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [aboutExpanded, setAboutExpanded] = useState(false);
+  const [hostVibed, setHostVibed] = useState(false);
+  const [bookmarkedMap, setBookmarkedMap] = useState<Record<string, boolean>>(
+    {},
+  );
+  const [commentsPostId, setCommentsPostId] = useState<string | null>(null);
+  const [commentInput, setCommentInput] = useState("");
+  const [postCommentsMap, setPostCommentsMap] = useState<
+    Record<
+      string,
+      Array<{ id: string; author: string; text: string; timeAgo: string }>
+    >
+  >({
+    post_1: [
+      {
+        id: "c1",
+        author: "athik.design",
+        text: "Energy was off the charts all night 🔥",
+        timeAgo: "1h ago",
+      },
+      {
+        id: "c2",
+        author: "emma_wilson",
+        text: "Already got my VIP pass for the next one!",
+        timeAgo: "42m ago",
+      },
+    ],
+  });
+  const [postMenuId, setPostMenuId] = useState<string | null>(null);
+
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showToast = (msg: string) => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setToastMessage(msg);
+    toastTimerRef.current = setTimeout(() => {
+      setToastMessage(null);
+    }, 2400);
+  };
+
+  const selectedEvent = useMemo(
+    () =>
+      eventsList.find((e) => e.id === selectedEventId) ?? eventsList[0],
+    [eventsList, selectedEventId],
+  );
+
   const [activeStoryIndex, setActiveStoryIndex] = useState<number | null>(null);
   const [storyReplyText, setStoryReplyText] = useState("");
   const [storyLikedMap, setStoryLikedMap] = useState<Record<string, boolean>>(
@@ -313,7 +553,7 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
       if (finished) {
         setActiveStoryIndex((prev) => {
           if (prev === null) return null;
-          return prev < FLAME_STORIES.length - 1 ? prev + 1 : null;
+          return prev < stories.length - 1 ? prev + 1 : null;
         });
       }
     });
@@ -321,7 +561,7 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
     return () => {
       anim.stop();
     };
-  }, [activeStoryIndex, storyProgressAnim]);
+  }, [activeStoryIndex, storyProgressAnim, stories.length]);
 
   const handlePrevStory = () => {
     setActiveStoryIndex((prev) => {
@@ -333,9 +573,83 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
   const handleNextStory = () => {
     setActiveStoryIndex((prev) => {
       if (prev === null) return null;
-      return prev < FLAME_STORIES.length - 1 ? prev + 1 : null;
+      return prev < stories.length - 1 ? prev + 1 : null;
     });
   };
+
+  // Android Hardware Back Button handler (prevents accidental app exit on sub-screens/modals)
+  useEffect(() => {
+    if (Platform.OS !== "android") return;
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (activeStoryIndex !== null) {
+        setActiveStoryIndex(null);
+        return true;
+      }
+      if (profilePhotoMode !== null) {
+        setProfilePhotoMode(null);
+        return true;
+      }
+      if (createMenuOpen) {
+        setCreateMenuOpen(false);
+        return true;
+      }
+      if (commentsPostId !== null) {
+        setCommentsPostId(null);
+        return true;
+      }
+      if (postMenuId !== null) {
+        setPostMenuId(null);
+        return true;
+      }
+      if (rateAppOpen) {
+        setRateAppOpen(false);
+        return true;
+      }
+      if (deleteAccountOpen) {
+        setDeleteAccountOpen(false);
+        return true;
+      }
+      if (profileMenuOpen) {
+        setProfileMenuOpen(false);
+        return true;
+      }
+      if (subScreen !== null) {
+        if (
+          subScreen === "tag-people" ||
+          subScreen === "add-location" ||
+          subScreen === "crop-post"
+        ) {
+          setSubScreen("create-post");
+        } else if (subScreen === "two-factor" || subScreen === "help-center") {
+          setSubScreen("settings");
+        } else if (subScreen === "order-summary") {
+          setSubScreen("select-ticket");
+        } else if (subScreen === "select-ticket") {
+          setSubScreen("event-details");
+        } else {
+          setSubScreen(null);
+        }
+        return true;
+      }
+      if (activeTab !== "home") {
+        setActiveTab("home");
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [
+    activeStoryIndex,
+    profilePhotoMode,
+    createMenuOpen,
+    commentsPostId,
+    postMenuId,
+    rateAppOpen,
+    deleteAccountOpen,
+    profileMenuOpen,
+    subScreen,
+    activeTab,
+  ]);
 
   const [discoverSearch, setDiscoverSearch] = useState("");
   const [eventsSearch, setEventsSearch] = useState("");
@@ -376,6 +690,12 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
   // Create Post state
   const [newPostCaption, setNewPostCaption] = useState("");
   const [newPostHasMedia, setNewPostHasMedia] = useState(false);
+  const [newPostTaggedPeople, setNewPostTaggedPeople] = useState<string[]>([]);
+  const [newPostLocation, setNewPostLocation] = useState("");
+  const [newPostLinkEvent, setNewPostLinkEvent] = useState(true);
+  const [savedSocialLinks, setSavedSocialLinks] = useState<string[]>([
+    "@athik_foisal",
+  ]);
 
   // Ticket selection quantities
   const [qtyGeneral, setQtyGeneral] = useState(1);
@@ -390,9 +710,61 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
 
   const ticketSubtotal = qtyGeneral * 60 + qtyVip * 120 + qtyVvip * 200;
   const ticketTotal = ticketSubtotal + 20;
+  const unreadNotifCount = notifications.filter((n) => n.unread).length;
 
   const toggleVibe = (id: string) => {
     setVibingMap((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const togglePostLike = (postId: string) => {
+    setPosts((prev) =>
+      prev.map((p) => {
+        if (p.id !== postId) return p;
+        const nextLiked = !p.isLiked;
+        const nextCount = Math.max(0, p.likeCount + (nextLiked ? 1 : -1));
+        return {
+          ...p,
+          isLiked: nextLiked,
+          likeCount: nextCount,
+          likes: formatCompactCount(nextCount),
+        };
+      }),
+    );
+  };
+
+  const handleShareText = async (message: string, fallbackToast: string) => {
+    try {
+      if (Platform.OS !== "web") {
+        await Share.share({ message });
+      } else {
+        showToast(fallbackToast);
+      }
+    } catch {
+      showToast(fallbackToast);
+    }
+  };
+
+  const handleAddComment = () => {
+    if (!commentsPostId || !commentInput.trim()) return;
+    const text = commentInput.trim();
+    setPostCommentsMap((prev) => ({
+      ...prev,
+      [commentsPostId]: [
+        ...(prev[commentsPostId] ?? []),
+        {
+          id: `c_${Date.now()}`,
+          author: editUsername.replace(/^@/, "") || "you",
+          text,
+          timeAgo: "Just now",
+        },
+      ],
+    }));
+    setPosts((prev) =>
+      prev.map((p) =>
+        p.id === commentsPostId ? { ...p, comments: p.comments + 1 } : p,
+      ),
+    );
+    setCommentInput("");
   };
 
   const handlePublishPost = () => {
@@ -404,34 +776,241 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
       author: {
         name: editFullName || "Maya Chen",
         username: editUsername.replace(/^@/, "") || "maya_vibes",
-        avatar: FIGMA_IMAGES.avatar_maya,
+        avatar: userAvatar,
       },
       timeAgo: "Just now",
       content: caption,
       image: FIGMA_IMAGES.post_1,
       hasPagination: true,
       likes: "1",
+      likeCount: 1,
       isLiked: true,
       comments: 0,
       shares: 0,
-      linkedEvent: {
-        label: "Linked Event",
-        title: "Neon Nights: The Underground",
-        thumb: FIGMA_IMAGES.event_thumb,
-      },
+      taggedPeople: newPostTaggedPeople,
+      location: newPostLocation || undefined,
+      linkedEvent: newPostLinkEvent
+        ? {
+            label: "Linked Event",
+            title: selectedEvent.title,
+            thumb: FIGMA_IMAGES.event_thumb,
+          }
+        : undefined,
     };
     setPosts((prev) => [created, ...prev]);
     setNewPostCaption("");
     setNewPostHasMedia(false);
+    setNewPostTaggedPeople([]);
+    setNewPostLocation("");
     setSubScreen(null);
     setActiveTab("home");
+    showToast("Post shared to your feed!");
   };
 
+  const filteredDiscoverTags = useMemo(() => {
+    const q = discoverSearch.trim().toLowerCase();
+    if (!q) return TRENDING_TAGS;
+    return TRENDING_TAGS.filter((t) => t.toLowerCase().includes(q));
+  }, [discoverSearch]);
+
+  const filteredDiscoverUsers = useMemo(() => {
+    const q = discoverSearch.trim().toLowerCase();
+    if (!q) return DISCOVER_USERS;
+    return DISCOVER_USERS.filter(
+      (u) =>
+        u.name.toLowerCase().includes(q) || u.meta.toLowerCase().includes(q),
+    );
+  }, [discoverSearch]);
+
+  const filteredDiscoverEvents = useMemo(() => {
+    const q = discoverSearch.trim().toLowerCase();
+    if (!q) return TRENDING_EVENTS;
+    return TRENDING_EVENTS.filter(
+      (e) =>
+        e.title.toLowerCase().includes(q) || e.venue.toLowerCase().includes(q),
+    );
+  }, [discoverSearch]);
+
+  const filteredEventsFeed = useMemo(() => {
+    const q = eventsSearch.trim().toLowerCase();
+    return eventsList.filter((ev) => {
+      if (ev.status !== eventsTimeFilter) return false;
+      if (
+        eventsCategoryFilter !== "All" &&
+        ev.category.toLowerCase() !== eventsCategoryFilter.toLowerCase()
+      ) {
+        return false;
+      }
+      if (
+        q &&
+        !ev.title.toLowerCase().includes(q) &&
+        !ev.venue.toLowerCase().includes(q) &&
+        !ev.city.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [eventsList, eventsTimeFilter, eventsCategoryFilter, eventsSearch]);
+
   const topPad = Math.max(insets.top, 14);
+  const bottomPad = insets.bottom;
 
   /* ═══════════════════════════════════════════════════════════════════════════
-   * SUB-SCREENS (Create Post, Edit Profile, Vibing, Event Details, Tickets, Settings)
+   * SUB-SCREENS (Create Post/Story/Event, Edit Profile, Vibing, Events, Tickets, Settings, 2FA, Help, Notifications)
    * ═══════════════════════════════════════════════════════════════════════════ */
+
+  if (subScreen === "tag-people") {
+    return (
+      <TagPeopleScreen
+        topPad={topPad}
+        bottomPad={bottomPad}
+        initialSelected={newPostTaggedPeople}
+        onBack={() => setSubScreen("create-post")}
+        onSave={(names) => {
+          setNewPostTaggedPeople(names);
+          setSubScreen("create-post");
+        }}
+      />
+    );
+  }
+
+  if (subScreen === "add-location") {
+    return (
+      <AddLocationScreen
+        topPad={topPad}
+        bottomPad={bottomPad}
+        selectedLocation={newPostLocation}
+        onBack={() => setSubScreen("create-post")}
+        onSelect={(loc) => {
+          setNewPostLocation(loc);
+          setSubScreen("create-post");
+        }}
+      />
+    );
+  }
+
+  if (subScreen === "crop-post") {
+    return (
+      <CropPictureScreen
+        topPad={topPad}
+        bottomPad={bottomPad}
+        image={FIGMA_IMAGES.post_1}
+        shape="rect"
+        onBack={() => setSubScreen("create-post")}
+        onApply={(ratio) => {
+          setNewPostHasMedia(true);
+          setSubScreen("create-post");
+          showToast(`Photo cropped (${ratio})`);
+        }}
+      />
+    );
+  }
+
+  if (subScreen === "create-story") {
+    return (
+      <CreateStoryScreen
+        topPad={topPad}
+        bottomPad={bottomPad}
+        onClose={() => setSubScreen(null)}
+        onPublishStory={({ media, caption }) => {
+          const createdStory: StoryItem = {
+            id: `story_${Date.now()}`,
+            name: editUsername.replace(/^@/, "") || "you",
+            avatar: userAvatar,
+            media,
+            timeAgo: "Just now",
+            location: editLocation || "New York, NY",
+            caption,
+            ageHours: 0,
+            initialStage: "full",
+          };
+          setStories((prev) => [createdStory, ...prev]);
+          setSubScreen(null);
+          setActiveTab("home");
+          showToast("Story posted with full flame!");
+        }}
+      />
+    );
+  }
+
+  if (subScreen === "create-event") {
+    return (
+      <CreateEventFlow
+        topPad={topPad}
+        bottomPad={bottomPad}
+        hostName={editFullName}
+        hostUsername={editUsername}
+        onClose={() => setSubScreen(null)}
+        onPublish={(created) => {
+          setEventsList((prev) => [created, ...prev]);
+          setSelectedEventId(created.id);
+          setEventsTimeFilter("upcoming");
+          setEventsCategoryFilter("All");
+          setSubScreen(null);
+          setActiveTab("events");
+          showToast(`Event "${created.title}" published!`);
+        }}
+      />
+    );
+  }
+
+  if (subScreen === "two-factor") {
+    return (
+      <TwoFactorFlow
+        topPad={topPad}
+        bottomPad={bottomPad}
+        initialEnabled={twoFaEnabled}
+        initialPhone={twoFaPhone}
+        onBack={() => setSubScreen("settings")}
+        onStatusChange={(enabled, phoneVal) => {
+          setTwoFaEnabled(enabled);
+          setTwoFaPhone(phoneVal);
+          showToast(
+            enabled
+              ? "Two-Factor Authentication enabled"
+              : "Two-Factor Authentication disabled",
+          );
+        }}
+      />
+    );
+  }
+
+  if (subScreen === "help-center") {
+    return (
+      <HelpCenterScreen
+        topPad={topPad}
+        bottomPad={bottomPad}
+        onBack={() => setSubScreen("settings")}
+        onToast={showToast}
+      />
+    );
+  }
+
+  if (subScreen === "notifications") {
+    return (
+      <NotificationsScreen
+        topPad={topPad}
+        bottomPad={bottomPad}
+        items={notifications}
+        onBack={() => setSubScreen(null)}
+        onMarkAllRead={() => {
+          setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })));
+          showToast("All notifications marked as read");
+        }}
+        onOpenItem={(item) => {
+          setNotifications((prev) =>
+            prev.map((n) => (n.id === item.id ? { ...n, unread: false } : n)),
+          );
+          if (item.actor === "LIT Tickets") {
+            setSubScreen("ticket-details");
+          } else {
+            setSubScreen(null);
+          }
+        }}
+      />
+    );
+  }
 
   if (subScreen === "create-post") {
     return (
@@ -446,6 +1025,14 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
             <FigmaSvg name="icon_back_chevron" />
           </Pressable>
           <Text style={styles.subHeaderTitle}>Create Post</Text>
+          {newPostHasMedia && (
+            <Pressable
+              style={styles.smallOrangePillBtn}
+              onPress={() => setSubScreen("crop-post")}
+            >
+              <Text style={styles.smallOrangePillText}>Crop</Text>
+            </Pressable>
+          )}
         </View>
 
         <ScrollView
@@ -454,17 +1041,43 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
         >
           {/* People / Location / Events tag buttons (607:12060) */}
           <View style={styles.createPostTagRow}>
-            <Pressable style={styles.createPostTagBtn}>
+            <Pressable
+              style={[
+                styles.createPostTagBtn,
+                newPostTaggedPeople.length > 0 && styles.createPostTagBtnActive,
+              ]}
+              onPress={() => setSubScreen("tag-people")}
+            >
               <FigmaSvg name="post_tag_people" />
-              <Text style={styles.createPostTagText}>People</Text>
+              <Text style={styles.createPostTagText} numberOfLines={1}>
+                {newPostTaggedPeople.length > 0
+                  ? `${newPostTaggedPeople[0]}${newPostTaggedPeople.length > 1 ? ` +${newPostTaggedPeople.length - 1}` : ""}`
+                  : "People"}
+              </Text>
             </Pressable>
-            <Pressable style={styles.createPostTagBtn}>
+            <Pressable
+              style={[
+                styles.createPostTagBtn,
+                Boolean(newPostLocation) && styles.createPostTagBtnActive,
+              ]}
+              onPress={() => setSubScreen("add-location")}
+            >
               <FigmaSvg name="icon_pin_small" />
-              <Text style={styles.createPostTagText}>Location</Text>
+              <Text style={styles.createPostTagText} numberOfLines={1}>
+                {newPostLocation || "Location"}
+              </Text>
             </Pressable>
-            <Pressable style={styles.createPostTagBtn}>
+            <Pressable
+              style={[
+                styles.createPostTagBtn,
+                newPostLinkEvent && styles.createPostTagBtnActive,
+              ]}
+              onPress={() => setNewPostLinkEvent((v) => !v)}
+            >
               <FigmaSvg name="nav_events_inactive" width={12} height={12} />
-              <Text style={styles.createPostTagText}>Events</Text>
+              <Text style={styles.createPostTagText} numberOfLines={1}>
+                {newPostLinkEvent ? "Event Linked" : "Events"}
+              </Text>
             </Pressable>
           </View>
 
@@ -477,10 +1090,16 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
             multiline
           />
 
-          {/* 335x504 Media Dropzone (607:12083) */}
+          {/* 335x440 Media Dropzone (607:12083) */}
           <Pressable
             style={styles.mediaUploadBox}
-            onPress={() => setNewPostHasMedia((v) => !v)}
+            onPress={() => {
+              if (!newPostHasMedia) {
+                setNewPostHasMedia(true);
+              } else {
+                setSubScreen("crop-post");
+              }
+            }}
           >
             {newPostHasMedia ? (
               <Image
@@ -509,7 +1128,7 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
   if (subScreen === "edit-profile") {
     return (
       <View style={styles.root}>
-        <GradientWave height={260} />
+        <GradientWave height={275} />
         <View style={[styles.subHeaderRow, { marginTop: topPad }]}>
           <Pressable
             style={styles.roundIconBtn}
@@ -525,17 +1144,17 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
           contentContainerStyle={styles.editProfileScroll}
           showsVerticalScrollIndicator={false}
         >
-          {/* 124x124 Avatar with ring and camera badge (283:1645) */}
-          <View style={styles.editAvatarWrap}>
+          {/* 124x124 Avatar with ring and camera badge (283:1645 -> opens Profile Photo flow 283:1335) */}
+          <Pressable
+            style={styles.editAvatarWrap}
+            onPress={() => setProfilePhotoMode("sheet")}
+          >
             <FigmaSvg name="profile_ring" width={124} height={124} />
-            <Image
-              source={FIGMA_IMAGES.profile_athik}
-              style={styles.editAvatarImg}
-            />
+            <Image source={userAvatar} style={styles.editAvatarImg} />
             <View style={styles.editCameraBadge}>
               <FigmaSvg name="icon_camera" />
             </View>
-          </View>
+          </Pressable>
 
           <View style={styles.editFormStack}>
             <View style={styles.editFieldGroup}>
@@ -590,14 +1209,25 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
                   placeholderTextColor="rgba(255,255,255,0.4)"
                   autoCapitalize="none"
                 />
-                <Pressable style={styles.editSocialAddBtn}>
+                <Pressable
+                  style={styles.editSocialAddBtn}
+                  onPress={() => {
+                    const trimmed = editSocialLink.trim();
+                    if (trimmed && !savedSocialLinks.includes(trimmed)) {
+                      setSavedSocialLinks((prev) => [...prev, trimmed]);
+                      showToast("Social link added");
+                    }
+                  }}
+                >
                   <Text style={styles.editSocialAddText}>Add</Text>
                 </Pressable>
               </View>
-              <View style={styles.editSocialChipRow}>
-                <FigmaSvg name="icon_facebook" />
-                <Text style={styles.editSocialChipText}>@athik_foisal</Text>
-              </View>
+              {savedSocialLinks.map((lnk) => (
+                <View key={lnk} style={styles.editSocialChipRow}>
+                  <FigmaSvg name="icon_facebook" />
+                  <Text style={styles.editSocialChipText}>{lnk}</Text>
+                </View>
+              ))}
             </View>
 
             <View style={styles.editFieldGroup}>
@@ -616,11 +1246,29 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
 
           <Pressable
             style={[styles.primaryFullBtn, { marginTop: 28 }]}
-            onPress={() => setSubScreen(null)}
+            onPress={() => {
+              setSubScreen(null);
+              showToast("Profile updated!");
+            }}
           >
             <Text style={styles.primaryFullBtnText}>Save Changes</Text>
           </Pressable>
         </ScrollView>
+
+        {profilePhotoMode && (
+          <ProfilePhotoFlow
+            mode={profilePhotoMode}
+            currentAvatar={userAvatar}
+            topPad={topPad}
+            bottomPad={bottomPad}
+            onChangeMode={setProfilePhotoMode}
+            onClose={() => setProfilePhotoMode(null)}
+            onSaveAvatar={(nextAvatar) => {
+              setUserAvatar(nextAvatar);
+              showToast("Profile photo updated!");
+            }}
+          />
+        )}
       </View>
     );
   }
@@ -733,7 +1381,7 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
           {/* 220px Hero Banner (283:2209) */}
           <View style={styles.eventDetailsHero}>
             <Image
-              source={FIGMA_IMAGES.event_hero}
+              source={selectedEvent.banner}
               style={styles.eventDetailsHeroImg}
               resizeMode="cover"
             />
@@ -747,7 +1395,15 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
                 <FigmaSvg name="icon_back_chevron" />
               </Pressable>
               <Text style={styles.subHeaderTitle}>Event Details</Text>
-              <Pressable style={styles.darkGlassIconBtn}>
+              <Pressable
+                style={styles.darkGlassIconBtn}
+                onPress={() =>
+                  handleShareText(
+                    `Join me at ${selectedEvent.title} (${selectedEvent.venue}, ${selectedEvent.city}) on LIT Social!`,
+                    "Event link copied to share!",
+                  )
+                }
+              >
                 <View style={{ transform: [{ rotate: "90deg" }] }}>
                   <FigmaSvg name="icon_more_dots" />
                 </View>
@@ -759,18 +1415,27 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
             {/* Title + Rating + Going (283:2243) */}
             <View style={{ gap: 8, width: "100%" }}>
               <Text style={styles.eventDetailsTitle}>
-                Sunset Groove: A Summer Festival
+                {selectedEvent.title}
               </Text>
               <View style={styles.eventDetailsMetaRow}>
-                <View style={styles.ratingRow}>
+                <Pressable
+                  style={styles.ratingRow}
+                  onPress={() => setRateAppOpen(true)}
+                >
                   <View style={styles.ratingBadge}>
                     <FigmaSvg name="icon_star_gold" />
-                    <Text style={styles.ratingBadgeText}>4.8</Text>
+                    <Text style={styles.ratingBadgeText}>
+                      {selectedEvent.rating}
+                    </Text>
                   </View>
-                  <Text style={styles.ratingCountText}>127 ratings</Text>
-                </View>
+                  <Text style={styles.ratingCountText}>
+                    {selectedEvent.ratingsCount} ratings
+                  </Text>
+                </Pressable>
                 <View style={styles.goingRow}>
-                  <Text style={styles.goingCountMuted}>342 going</Text>
+                  <Text style={styles.goingCountMuted}>
+                    {selectedEvent.goingCount} going
+                  </Text>
                   <View style={styles.attendeeStack}>
                     <Image
                       source={FIGMA_IMAGES.attendee_1}
@@ -798,7 +1463,7 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
                 <View style={styles.eventInfoTextCol}>
                   <Text style={styles.eventInfoLabel}>Date & Time</Text>
                   <Text style={styles.eventInfoValue}>
-                    Sunday, June 21, 2026 · 10:00 PM
+                    {selectedEvent.dateLabel} · {selectedEvent.timeLabel}
                   </Text>
                 </View>
               </View>
@@ -810,7 +1475,7 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
                 <View style={styles.eventInfoTextCol}>
                   <Text style={styles.eventInfoLabel}>Venue</Text>
                   <Text style={styles.eventInfoValue}>
-                    Warehouse 23 · Brooklyn, NY
+                    {selectedEvent.venue} · {selectedEvent.city}
                   </Text>
                 </View>
               </View>
@@ -821,9 +1486,18 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
                 </View>
                 <View style={[styles.eventInfoTextCol, { flex: 1 }]}>
                   <Text style={styles.eventInfoLabel}>Attendees</Text>
-                  <Text style={styles.eventInfoValue}>342 / 500</Text>
+                  <Text style={styles.eventInfoValue}>
+                    {selectedEvent.goingCount} / {selectedEvent.capacity}
+                  </Text>
                   <View style={styles.progressTrack}>
-                    <View style={styles.progressFill} />
+                    <View
+                      style={[
+                        styles.progressFill,
+                        {
+                          width: `${Math.min(100, Math.round((selectedEvent.goingCount / Math.max(1, selectedEvent.capacity)) * 100))}%`,
+                        },
+                      ]}
+                    />
                   </View>
                 </View>
               </View>
@@ -833,10 +1507,17 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
             <View style={{ gap: 12, width: "100%" }}>
               <Text style={styles.sectionHeading}>About</Text>
               <View style={{ gap: 4 }}>
-                <Text style={styles.aboutParagraph}>
-                  {`The most anticipated underground electronic music event of the year. Three floors of music, immersive visuals, and the city's best DJs. Limited tickets available.`}
+                <Text
+                  style={styles.aboutParagraph}
+                  numberOfLines={aboutExpanded ? undefined : 3}
+                >
+                  {selectedEvent.about}
                 </Text>
-                <Text style={styles.showMoreSmall}>Show More</Text>
+                <Pressable onPress={() => setAboutExpanded((v) => !v)}>
+                  <Text style={styles.showMoreSmall}>
+                    {aboutExpanded ? "Show Less" : "Show More"}
+                  </Text>
+                </Pressable>
               </View>
             </View>
 
@@ -845,16 +1526,10 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
               <View style={styles.scheduleCol}>
                 <Text style={styles.sectionHeading}>Event Schedule</Text>
                 <View style={{ gap: 4 }}>
-                  {[
-                    ["7:00 PM", "Door Open"],
-                    ["7:30 PM", "Opening Act"],
-                    ["8:30 PM", "Main Perform"],
-                    ["9:30 PM", "DJ Session"],
-                    ["11:00 PM", "Event Close"],
-                  ].map(([time, label]) => (
-                    <View key={time} style={styles.scheduleRow}>
-                      <Text style={styles.scheduleTime}>{time}</Text>
-                      <Text style={styles.scheduleLabel}>{label}</Text>
+                  {selectedEvent.schedule.map((row) => (
+                    <View key={row.time} style={styles.scheduleRow}>
+                      <Text style={styles.scheduleTime}>{row.time}</Text>
+                      <Text style={styles.scheduleLabel}>{row.title}</Text>
                     </View>
                   ))}
                 </View>
@@ -863,12 +1538,7 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
               <View style={styles.scheduleCol}>
                 <Text style={styles.sectionHeading}>Event Highlights</Text>
                 <View style={{ gap: 4 }}>
-                  {[
-                    "Live Performances",
-                    "Food & Drinks",
-                    "Parking Available",
-                    "18+ Event",
-                  ].map((item) => (
+                  {selectedEvent.highlights.map((item) => (
                     <Text key={item} style={styles.scheduleLabel}>
                       {item}
                     </Text>
@@ -893,11 +1563,27 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
                 </View>
                 <View style={styles.locationFooterRow}>
                   <View style={{ flex: 1, gap: 3 }}>
-                    <Text style={styles.locationVenueSmall}>Warehouse 23</Text>
-                    <Text style={styles.locationCityText}>Brooklyn, NY</Text>
+                    <Text style={styles.locationVenueSmall}>
+                      {selectedEvent.venue}
+                    </Text>
+                    <Text style={styles.locationCityText}>
+                      {selectedEvent.city}
+                    </Text>
                   </View>
-                  <Pressable style={styles.smallOrangePillBtn}>
-                    <Text style={styles.smallOrangePillText}>Get Directions</Text>
+                  <Pressable
+                    style={styles.smallOrangePillBtn}
+                    onPress={() => {
+                      const query = encodeURIComponent(
+                        `${selectedEvent.venue}, ${selectedEvent.city}`,
+                      );
+                      Linking.openURL(
+                        `https://maps.google.com/?q=${query}`,
+                      ).catch(() => showToast("Directions opened"));
+                    }}
+                  >
+                    <Text style={styles.smallOrangePillText}>
+                      Get Directions
+                    </Text>
                   </Pressable>
                 </View>
               </View>
@@ -908,19 +1594,35 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
               <Text style={styles.sectionHeading}>Hosted By</Text>
               <View style={styles.hostCard}>
                 <Image
-                  source={FIGMA_IMAGES.user_emma}
+                  source={selectedEvent.hostAvatar}
                   style={styles.userListAvatar}
                 />
                 <View style={{ flex: 1, gap: 4 }}>
-                  <Text style={styles.userListName}>Emma Wilson</Text>
+                  <Text style={styles.userListName}>
+                    {selectedEvent.hostName}
+                  </Text>
                   <Text style={styles.userListMeta}>
                     Creating unforgettable experiences
                   </Text>
                 </View>
                 <Pressable
-                  style={[styles.vibeActionPill, styles.vibeActionPillIdle]}
+                  style={[
+                    styles.vibeActionPill,
+                    hostVibed
+                      ? styles.vibeActionPillActive
+                      : styles.vibeActionPillIdle,
+                  ]}
+                  onPress={() => setHostVibed((v) => !v)}
                 >
-                  <Text style={styles.vibeActionTextIdle}>Vibe</Text>
+                  <Text
+                    style={
+                      hostVibed
+                        ? styles.vibeActionTextActive
+                        : styles.vibeActionTextIdle
+                    }
+                  >
+                    {hostVibed ? "Vibing" : "Vibe"}
+                  </Text>
                 </Pressable>
               </View>
             </View>
@@ -954,16 +1656,44 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
         {/* Bottom Purchase Bar (283:2365) */}
         <View style={styles.stickyBottomBar}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.priceBigText}>$60</Text>
+            <Text style={styles.priceBigText}>
+              {selectedEvent.isFree ? "Free" : `$${selectedEvent.startingPrice}`}
+            </Text>
             <Text style={styles.priceSubLabel}>Tickets from</Text>
           </View>
           <Pressable
             style={[styles.primaryFullBtn, { flex: 1 }]}
             onPress={() => setSubScreen("select-ticket")}
           >
-            <Text style={styles.primaryFullBtnText}>Purchas & RSVP</Text>
+            <Text style={styles.primaryFullBtnText}>Purchase & RSVP</Text>
           </Pressable>
         </View>
+
+        {rateAppOpen && (
+          <RateAppModal
+            onClose={() => setRateAppOpen(false)}
+            onSubmit={(stars) => {
+              setRateAppOpen(false);
+              setEventsList((prev) =>
+                prev.map((e) =>
+                  e.id === selectedEvent.id
+                    ? { ...e, ratingsCount: e.ratingsCount + 1 }
+                    : e,
+                ),
+              );
+              showToast(`Rated ${selectedEvent.title} ${stars}/5!`);
+            }}
+          />
+        )}
+
+        {toastMessage ? (
+          <View
+            style={[styles.toastPill, { top: Math.max(insets.top + 12, 22) }]}
+            pointerEvents="none"
+          >
+            <Text style={styles.toastText}>{toastMessage}</Text>
+          </View>
+        ) : null}
       </View>
     );
   }
@@ -971,7 +1701,7 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
   if (subScreen === "select-ticket") {
     return (
       <View style={styles.root}>
-        <GradientWave height={260} />
+        <GradientWave height={275} />
         <View style={[styles.subHeaderRow, { marginTop: topPad }]}>
           <Pressable
             style={styles.roundIconBtn}
@@ -992,21 +1722,29 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
             />
             <View style={{ flex: 1, gap: 8 }}>
               <View style={{ gap: 4 }}>
-                <Text style={styles.ticketEventTitle}>Summer music fast</Text>
+                <Text style={styles.ticketEventTitle}>
+                  {selectedEvent.title}
+                </Text>
                 <View style={styles.eventMetaInlineRow}>
                   <View style={styles.eventMetaItem}>
                     <FigmaSvg name="icon_pin_small" />
-                    <Text style={styles.eventMetaText}>Warehouse 23</Text>
+                    <Text style={styles.eventMetaText}>
+                      {selectedEvent.venue}
+                    </Text>
                   </View>
                   <View style={styles.eventMetaItem}>
                     <FigmaSvg name="icon_clock_small" />
-                    <Text style={styles.eventMetaText}>10 Jul, 10:00 PM</Text>
+                    <Text style={styles.eventMetaText}>
+                      {selectedEvent.timeLabel}
+                    </Text>
                   </View>
                 </View>
               </View>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
                 <Text style={styles.eventMetaText}>Tickets from</Text>
-                <Text style={styles.ticketTierPrice}>$60</Text>
+                <Text style={styles.ticketTierPrice}>
+                  ${selectedEvent.startingPrice}
+                </Text>
               </View>
             </View>
           </View>
@@ -1065,7 +1803,13 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
           </View>
           <Pressable
             style={styles.primaryFullBtn}
-            onPress={() => setSubScreen("order-summary")}
+            onPress={() => {
+              if (ticketSubtotal === 0) {
+                showToast("Select at least 1 ticket");
+                return;
+              }
+              setSubScreen("order-summary");
+            }}
           >
             <Text style={styles.primaryFullBtnText}>Continue</Text>
           </Pressable>
@@ -1077,7 +1821,7 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
   if (subScreen === "order-summary") {
     return (
       <View style={styles.root}>
-        <GradientWave height={260} />
+        <GradientWave height={275} />
         <View style={[styles.subHeaderRow, { marginTop: topPad }]}>
           <Pressable
             style={styles.roundIconBtn}
@@ -1097,21 +1841,29 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
             />
             <View style={{ flex: 1, gap: 8 }}>
               <View style={{ gap: 4 }}>
-                <Text style={styles.ticketEventTitle}>Summer music fast</Text>
+                <Text style={styles.ticketEventTitle}>
+                  {selectedEvent.title}
+                </Text>
                 <View style={styles.eventMetaInlineRow}>
                   <View style={styles.eventMetaItem}>
                     <FigmaSvg name="icon_pin_small" />
-                    <Text style={styles.eventMetaText}>Warehouse 23</Text>
+                    <Text style={styles.eventMetaText}>
+                      {selectedEvent.venue}
+                    </Text>
                   </View>
                   <View style={styles.eventMetaItem}>
                     <FigmaSvg name="icon_clock_small" />
-                    <Text style={styles.eventMetaText}>10 Jul, 10:00 PM</Text>
+                    <Text style={styles.eventMetaText}>
+                      {selectedEvent.timeLabel}
+                    </Text>
                   </View>
                 </View>
               </View>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
                 <Text style={styles.eventMetaText}>Tickets from</Text>
-                <Text style={styles.ticketTierPrice}>$60</Text>
+                <Text style={styles.ticketTierPrice}>
+                  ${selectedEvent.startingPrice}
+                </Text>
               </View>
             </View>
           </View>
@@ -1148,7 +1900,7 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
                 <Text style={styles.ticketTierName}>${ticketSubtotal}</Text>
               </View>
               <View style={styles.orderItemRow}>
-                <Text style={styles.eventMetaText}>Services Fee</Text>
+                <Text style={styles.eventMetaText}>Service Fee</Text>
                 <Text style={styles.orderPriceText}>$20</Text>
               </View>
             </View>
@@ -1164,7 +1916,7 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
             <Text style={styles.sectionHeading}>Select Payment Method</Text>
             <View style={styles.stripeCard}>
               <FigmaSvg name="icon_stripe" />
-              <Text style={[styles.ticketTierName, { flex: 1 }]}>Strip</Text>
+              <Text style={[styles.ticketTierName, { flex: 1 }]}>Stripe</Text>
               <FigmaSvg name="icon_radio_selected" />
             </View>
           </View>
@@ -1182,9 +1934,61 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
           </View>
           <Pressable
             style={styles.primaryFullBtn}
-            onPress={() => setSubScreen("ticket-details")}
+            onPress={() => {
+              const code = `LIT-2026-${String(Math.floor(10000 + Math.random() * 89999))}`;
+              setLastOrderCode(code);
+              setSubScreen("ticket-purchased");
+            }}
           >
             <Text style={styles.primaryFullBtnText}>Confirm Payment</Text>
+          </Pressable>
+        </View>
+      </View>
+    );
+  }
+
+  /* ── TICKET PURCHASED! CONFIRMATION SCREEN (283:2568) ── */
+  if (subScreen === "ticket-purchased") {
+    return (
+      <View style={styles.root}>
+        <GradientWave height={275} />
+        <View style={styles.ticketSuccessWrap}>
+          <View style={styles.ticketSuccessBadge}>
+            <FigmaSvg name="icon_checkbox_checked" width={48} height={48} />
+          </View>
+          <Text style={styles.ticketSuccessTitle}>Ticket Purchased!</Text>
+          <Text style={styles.ticketSuccessDesc}>
+            {`You're officially on the list for ${selectedEvent.title}. Your digital QR ticket is ready below.`}
+          </Text>
+
+          <View style={styles.ticketIdCard}>
+            <Text style={styles.ticketIdLabel}>Ticket ID</Text>
+            <Text style={styles.ticketIdValue}>{lastOrderCode}</Text>
+            <View style={styles.cardDivider} />
+            <Text style={styles.ticketIdMeta}>
+              {selectedEvent.venue} · {selectedEvent.dateLabel}
+            </Text>
+            <Text style={styles.ticketIdMeta}>
+              Total Paid: ${ticketTotal}
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.stickyBottomColumnBar}>
+          <Pressable
+            style={styles.primaryFullBtn}
+            onPress={() => setSubScreen("ticket-details")}
+          >
+            <Text style={styles.primaryFullBtnText}>View QR Ticket</Text>
+          </Pressable>
+          <Pressable
+            style={styles.secondaryFullBtn}
+            onPress={() => {
+              setSubScreen(null);
+              setActiveTab("events");
+            }}
+          >
+            <Text style={styles.secondaryFullBtnText}>Back to Events</Text>
           </Pressable>
         </View>
       </View>
@@ -1194,7 +1998,7 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
   if (subScreen === "ticket-details") {
     return (
       <View style={styles.root}>
-        <GradientWave height={260} />
+        <GradientWave height={275} />
         <View style={[styles.subHeaderRow, { marginTop: topPad }]}>
           <Pressable
             style={styles.roundIconBtn}
@@ -1216,19 +2020,21 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
               style={styles.ticketEventThumb}
             />
             <View style={{ flex: 1, gap: 4 }}>
-              <Text style={styles.ticketEventTitle}>Summer music fast</Text>
+              <Text style={styles.ticketEventTitle}>{selectedEvent.title}</Text>
               <View style={styles.eventMetaInlineRow}>
                 <View style={styles.eventMetaItem}>
                   <FigmaSvg name="icon_pin_small" />
-                  <Text style={styles.eventMetaText}>Warehouse 23</Text>
+                  <Text style={styles.eventMetaText}>{selectedEvent.venue}</Text>
                 </View>
                 <View style={styles.eventMetaItem}>
                   <FigmaSvg name="icon_clock_small" />
-                  <Text style={styles.eventMetaText}>10 Jul, 10:00 PM</Text>
+                  <Text style={styles.eventMetaText}>
+                    {selectedEvent.timeLabel}
+                  </Text>
                 </View>
               </View>
               <Text style={styles.eventMetaText}>
-                Porches Date: 10 Jul, 10:00 PM
+                Purchase Date: {selectedEvent.dateLabel} · {lastOrderCode}
               </Text>
             </View>
           </View>
@@ -1260,13 +2066,18 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
         <View style={styles.stickyBottomColumnBar}>
           <Pressable
             style={styles.primaryFullBtn}
-            onPress={() => setSubScreen(null)}
+            onPress={() => showToast(`Ticket ${lastOrderCode} saved to device!`)}
           >
             <Text style={styles.primaryFullBtnText}>Download Ticket</Text>
           </Pressable>
           <Pressable
             style={styles.secondaryFullBtn}
-            onPress={() => setSubScreen(null)}
+            onPress={() =>
+              handleShareText(
+                `My LIT Social ticket (${lastOrderCode}) for ${selectedEvent.title} at ${selectedEvent.venue}!`,
+                "Ticket link copied to share!",
+              )
+            }
           >
             <Text style={styles.secondaryFullBtnText}>Share Ticket</Text>
           </Pressable>
@@ -1384,19 +2195,24 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
                 </View>
               </Pressable>
               <View style={styles.cardDivider} />
-              <View style={styles.settingsRow}>
+              <Pressable
+                style={styles.settingsRow}
+                onPress={() => setSubScreen("two-factor")}
+              >
                 <View style={{ flex: 1 }}>
                   <Text style={styles.settingsItemTitle}>
                     Two-Factor Authentication
                   </Text>
-                  <Text style={styles.settingsItemSub}>Add extra security</Text>
+                  <Text style={styles.settingsItemSub}>
+                    {twoFaEnabled ? "Enabled via SMS" : "Add extra security"}
+                  </Text>
                 </View>
                 <View style={styles.settingsChevronPill}>
                   <View style={{ transform: [{ rotate: "180deg" }] }}>
                     <FigmaSvg name="icon_back_chevron" width={12} height={12} />
                   </View>
                 </View>
-              </View>
+              </Pressable>
             </View>
           </View>
 
@@ -1404,7 +2220,10 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
           <View style={styles.settingsSection}>
             <Text style={styles.settingsGroupLabel}>Support</Text>
             <View style={styles.settingsCard}>
-              <View style={styles.settingsRow}>
+              <Pressable
+                style={styles.settingsRow}
+                onPress={() => setSubScreen("help-center")}
+              >
                 <Text style={[styles.settingsItemTitle, { flex: 1 }]}>
                   Help Center
                 </Text>
@@ -1413,9 +2232,12 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
                     <FigmaSvg name="icon_back_chevron" width={12} height={12} />
                   </View>
                 </View>
-              </View>
+              </Pressable>
               <View style={styles.cardDivider} />
-              <View style={styles.settingsRow}>
+              <Pressable
+                style={styles.settingsRow}
+                onPress={() => setRateAppOpen(true)}
+              >
                 <Text style={[styles.settingsItemTitle, { flex: 1 }]}>
                   Rate Lit Social
                 </Text>
@@ -1424,7 +2246,7 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
                     <FigmaSvg name="icon_back_chevron" width={12} height={12} />
                   </View>
                 </View>
-              </View>
+              </Pressable>
             </View>
           </View>
 
@@ -1432,7 +2254,10 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
           <View style={styles.settingsSection}>
             <Text style={styles.settingsGroupLabel}>Account Action</Text>
             <View style={styles.settingsCard}>
-              <Pressable style={styles.settingsRow}>
+              <Pressable
+                style={styles.settingsRow}
+                onPress={() => setDeleteAccountOpen(true)}
+              >
                 <Text style={styles.settingsDangerText}>Delete Account</Text>
                 <View style={styles.settingsDangerPill}>
                   <FigmaSvg name="settings_trash" />
@@ -1456,6 +2281,47 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
 
           <Text style={styles.versionFooter}>Lit Social v1.0.0</Text>
         </ScrollView>
+
+        {rateAppOpen && (
+          <RateAppModal
+            onClose={() => setRateAppOpen(false)}
+            onSubmit={(stars) => {
+              setRateAppOpen(false);
+              showToast(`Thanks for rating LIT Social ${stars}/5!`);
+            }}
+          />
+        )}
+
+        {deleteAccountOpen && (
+          <View style={styles.demoModalBackdrop}>
+            <View style={styles.demoModalCard}>
+              <GradientWave variant="modal" height={115} />
+              <Text style={styles.demoModalTitle}>Delete Account?</Text>
+              <Text style={styles.demoModalDesc}>
+                Are you sure you want to delete your LIT Social account? In demo
+                mode this signs you out of your current session.
+              </Text>
+              <View style={styles.demoModalRow}>
+                <Pressable
+                  style={[styles.secondaryFullBtn, { flex: 1 }]}
+                  onPress={() => setDeleteAccountOpen(false)}
+                >
+                  <Text style={styles.secondaryFullBtnText}>Cancel</Text>
+                </Pressable>
+                <Pressable
+                  style={[styles.dangerFullBtn, { flex: 1 }]}
+                  onPress={() => {
+                    setDeleteAccountOpen(false);
+                    setSubScreen(null);
+                    signOut();
+                  }}
+                >
+                  <Text style={styles.primaryFullBtnText}>Delete</Text>
+                </Pressable>
+              </View>
+            </View>
+          </View>
+        )}
       </View>
     );
   }
@@ -1480,10 +2346,11 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
             <FigmaSvg name="logo_header" />
             <Pressable
               style={styles.homeNotifBtn}
-              onPress={() => setActiveTab("events")}
+              onPress={() => setSubScreen("notifications")}
               hitSlop={10}
             >
               <FigmaSvg name="icon_notification_top" />
+              {unreadNotifCount > 0 && <View style={styles.notifUnreadPill} />}
             </Pressable>
           </View>
 
@@ -1493,14 +2360,14 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.storiesContainer}
           >
-            {/* Your Story (283:870) */}
+            {/* Your Story (283:870 -> opens Create Story flow 607:13789..13916) */}
             <Pressable
               style={styles.yourStoryCol}
-              onPress={() => setSubScreen("create-post")}
+              onPress={() => setSubScreen("create-story")}
             >
               <View style={styles.yourStoryAvatarBox}>
                 <Image
-                  source={FIGMA_IMAGES.story_your}
+                  source={userAvatar}
                   style={styles.yourStoryImg}
                 />
                 <View style={styles.yourStoryPlusBadge}>
@@ -1512,8 +2379,8 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
               </Text>
             </Pressable>
 
-            {/* 4 Flame Stories (283:878..896) with age-based Figma fire animation & Instagram-style story viewer on tap */}
-            {FLAME_STORIES.map((st, idx) => (
+            {/* Flame Stories (283:878..896) with age-based Figma fire animation & Instagram-style story viewer on tap */}
+            {stories.map((st, idx) => (
               <Pressable
                 key={st.id}
                 style={styles.flameStoryCol}
@@ -1536,92 +2403,152 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
 
           {/* Posts Feed (283:902) */}
           <View style={styles.postsStack}>
-            {posts.map((post) => (
-              <View key={post.id} style={styles.postCard}>
-                {/* Post Author Row (283:907) */}
-                <View style={styles.postAuthorRow}>
-                  <View style={styles.postAuthorLeft}>
-                    <Image
-                      source={post.author.avatar}
-                      style={styles.postAuthorAvatar}
-                    />
-                    <View style={{ gap: 4 }}>
-                      <Text style={styles.postAuthorName}>
-                        {post.author.name}
-                      </Text>
-                      <Text style={styles.postAuthorHandle}>
-                        @{post.author.username} · {post.timeAgo}
-                      </Text>
+            {posts.map((post) => {
+              const isBookmarked = !!bookmarkedMap[post.id];
+              return (
+                <View key={post.id} style={styles.postCard}>
+                  {/* Post Author Row (283:907) */}
+                  <View style={styles.postAuthorRow}>
+                    <View style={styles.postAuthorLeft}>
+                      <Image
+                        source={post.author.avatar}
+                        style={styles.postAuthorAvatar}
+                      />
+                      <View style={{ gap: 4 }}>
+                        <Text style={styles.postAuthorName}>
+                          {post.author.name}
+                        </Text>
+                        <Text style={styles.postAuthorHandle}>
+                          @{post.author.username} · {post.timeAgo}
+                          {post.location ? ` · ${post.location}` : ""}
+                        </Text>
+                      </View>
                     </View>
-                  </View>
-                  <Pressable style={styles.roundIconBtn} hitSlop={8}>
-                    <View style={{ transform: [{ rotate: "90deg" }] }}>
-                      <FigmaSvg name="icon_more_dots" />
-                    </View>
-                  </Pressable>
-                </View>
-
-                {/* Post Media Image (283:922) */}
-                <View style={styles.postMediaWrap}>
-                  <Image
-                    source={post.image}
-                    style={styles.postMediaImg}
-                    resizeMode="cover"
-                  />
-                  {post.hasPagination && (
-                    <View style={styles.postPaginationWrap}>
-                      <FigmaSvg name="pagination_dots" />
-                    </View>
-                  )}
-                </View>
-
-                {/* Post Actions Row (283:929) */}
-                <View style={styles.postActionsRow}>
-                  <Pressable style={styles.postActionBtn}>
-                    <FigmaSvg name="icon_heart_filled" />
-                    <Text style={styles.postActionCount}>{post.likes}</Text>
-                  </Pressable>
-                  <Pressable style={styles.postActionBtn}>
-                    <FigmaSvg name="icon_comment" />
-                    <Text style={styles.postActionCount}>{post.comments}</Text>
-                  </Pressable>
-                  <Pressable style={styles.postActionBtn}>
-                    <FigmaSvg name="icon_share_box" />
-                    <Text style={styles.postActionCount}>{post.shares}</Text>
-                  </Pressable>
-                  <View style={{ flex: 1, alignItems: "flex-end" }}>
-                    <Pressable hitSlop={8}>
-                      <FigmaSvg name="icon_bookmark" />
+                    <Pressable
+                      style={styles.roundIconBtn}
+                      hitSlop={8}
+                      onPress={() => setPostMenuId(post.id)}
+                    >
+                      <View style={{ transform: [{ rotate: "90deg" }] }}>
+                        <FigmaSvg name="icon_more_dots" />
+                      </View>
                     </Pressable>
                   </View>
-                </View>
 
-                {/* Caption (283:947) */}
-                <Text style={styles.postCaption}>{post.content}</Text>
-
-                {/* Linked Event Card (283:948) */}
-                {post.linkedEvent && (
-                  <Pressable
-                    style={styles.linkedEventCard}
-                    onPress={() => setSubScreen("event-details")}
-                  >
+                  {/* Post Media Image (283:922) */}
+                  <View style={styles.postMediaWrap}>
                     <Image
-                      source={post.linkedEvent.thumb}
-                      style={styles.linkedEventThumb}
+                      source={post.image}
+                      style={styles.postMediaImg}
+                      resizeMode="cover"
                     />
-                    <View style={{ flex: 1, gap: 2 }}>
-                      <Text style={styles.linkedEventLabel}>
-                        {post.linkedEvent.label}
+                    {post.hasPagination && (
+                      <View style={styles.postPaginationWrap}>
+                        <FigmaSvg name="pagination_dots" />
+                      </View>
+                    )}
+                  </View>
+
+                  {/* Post Actions Row (283:929) */}
+                  <View style={styles.postActionsRow}>
+                    <Pressable
+                      style={styles.postActionBtn}
+                      onPress={() => togglePostLike(post.id)}
+                    >
+                      <View style={{ opacity: post.isLiked ? 1 : 0.4 }}>
+                        <FigmaSvg name="icon_heart_filled" />
+                      </View>
+                      <Text
+                        style={[
+                          styles.postActionCount,
+                          post.isLiked && { color: "#ED4113" },
+                        ]}
+                      >
+                        {post.likes}
                       </Text>
-                      <Text style={styles.linkedEventTitle}>
-                        {post.linkedEvent.title}
-                      </Text>
+                    </Pressable>
+                    <Pressable
+                      style={styles.postActionBtn}
+                      onPress={() => setCommentsPostId(post.id)}
+                    >
+                      <FigmaSvg name="icon_comment" />
+                      <Text style={styles.postActionCount}>{post.comments}</Text>
+                    </Pressable>
+                    <Pressable
+                      style={styles.postActionBtn}
+                      onPress={() => {
+                        setPosts((prev) =>
+                          prev.map((p) =>
+                            p.id === post.id
+                              ? { ...p, shares: p.shares + 1 }
+                              : p,
+                          ),
+                        );
+                        handleShareText(
+                          `${post.author.name} on LIT Social: "${post.content}"`,
+                          "Post link copied to share!",
+                        );
+                      }}
+                    >
+                      <FigmaSvg name="icon_share_box" />
+                      <Text style={styles.postActionCount}>{post.shares}</Text>
+                    </Pressable>
+                    <View style={{ flex: 1, alignItems: "flex-end" }}>
+                      <Pressable
+                        hitSlop={8}
+                        onPress={() => {
+                          const next = !isBookmarked;
+                          setBookmarkedMap((prev) => ({
+                            ...prev,
+                            [post.id]: next,
+                          }));
+                          showToast(
+                            next ? "Saved to bookmarks" : "Removed from bookmarks",
+                          );
+                        }}
+                      >
+                        <View
+                          style={[
+                            styles.bookmarkWrap,
+                            isBookmarked && styles.bookmarkWrapActive,
+                          ]}
+                        >
+                          <FigmaSvg name="icon_bookmark" />
+                        </View>
+                      </Pressable>
                     </View>
-                    <FigmaSvg name="icon_calendar_event" />
-                  </Pressable>
-                )}
-              </View>
-            ))}
+                  </View>
+
+                  {/* Caption (283:947) */}
+                  <Text style={styles.postCaption}>{post.content}</Text>
+
+                  {/* Linked Event Card (283:948) */}
+                  {post.linkedEvent && (
+                    <Pressable
+                      style={styles.linkedEventCard}
+                      onPress={() => {
+                        setSelectedEventId(eventsList[0].id);
+                        setSubScreen("event-details");
+                      }}
+                    >
+                      <Image
+                        source={post.linkedEvent.thumb}
+                        style={styles.linkedEventThumb}
+                      />
+                      <View style={{ flex: 1, gap: 2 }}>
+                        <Text style={styles.linkedEventLabel}>
+                          {post.linkedEvent.label}
+                        </Text>
+                        <Text style={styles.linkedEventTitle}>
+                          {post.linkedEvent.title}
+                        </Text>
+                      </View>
+                      <FigmaSvg name="icon_calendar_event" />
+                    </Pressable>
+                  )}
+                </View>
+              );
+            })}
           </View>
         </ScrollView>
       )}
@@ -1647,17 +2574,37 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
                 placeholder="Search people, events, tags..."
                 placeholderTextColor="rgba(255,255,255,0.4)"
               />
-              <FigmaSvg name="icon_search_orange" />
+              {discoverSearch.length > 0 ? (
+                <Pressable onPress={() => setDiscoverSearch("")} hitSlop={8}>
+                  <FigmaSvg name="icon_close" width={16} height={16} />
+                </Pressable>
+              ) : (
+                <FigmaSvg name="icon_search_orange" />
+              )}
             </View>
           </View>
 
           <View style={{ gap: 20, marginTop: 8 }}>
             {/* Trending Tags (283:1877) */}
             <View style={{ gap: 12 }}>
-              <Text style={styles.sectionHeading}>Trending</Text>
+              <Text style={styles.sectionHeading}>Trending Tags</Text>
               <View style={styles.trendingTagWrap}>
-                {TRENDING_TAGS.map((tag) => (
-                  <Pressable key={tag} style={styles.trendingTagPill}>
+                {filteredDiscoverTags.map((tag) => (
+                  <Pressable
+                    key={tag}
+                    style={[
+                      styles.trendingTagPill,
+                      discoverSearch.toLowerCase() ===
+                        tag.replace("#", "").toLowerCase() &&
+                        styles.trendingTagPillActive,
+                    ]}
+                    onPress={() => {
+                      const clean = tag.replace("#", "");
+                      setDiscoverSearch((prev) =>
+                        prev.toLowerCase() === clean.toLowerCase() ? "" : clean,
+                      );
+                    }}
+                  >
                     <Text style={styles.trendingTagText}>{tag}</Text>
                   </Pressable>
                 ))}
@@ -1667,86 +2614,112 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
             {/* Trending People (283:1898) */}
             <View>
               <View style={styles.sectionHeaderSpread}>
-                <Text style={styles.sectionHeading}>Trending</Text>
+                <Text style={styles.sectionHeading}>Trending People</Text>
                 <Pressable onPress={() => setSubScreen("vibing")}>
                   <Text style={styles.showMoreOrange}>Show More</Text>
                 </Pressable>
               </View>
               <View style={{ marginTop: 4 }}>
-                {DISCOVER_USERS.map((u) => {
-                  const isVibing = vibingMap[u.id] ?? u.vibing;
-                  return (
-                    <View key={u.id} style={styles.discoverUserRow}>
-                      <Image source={u.avatar} style={styles.userListAvatar} />
-                      <View style={styles.userListInfo}>
-                        <Text style={styles.userListName}>{u.name}</Text>
-                        <Text style={styles.userListMeta}>{u.meta}</Text>
-                      </View>
-                      <Pressable
-                        style={[
-                          styles.vibeActionPillSmall,
-                          isVibing
-                            ? styles.vibeActionPillActive
-                            : styles.vibeActionPillIdle,
-                        ]}
-                        onPress={() => toggleVibe(u.id)}
-                      >
-                        <Text
-                          style={
+                {filteredDiscoverUsers.length === 0 ? (
+                  <Text style={styles.emptySearchText}>No matching users</Text>
+                ) : (
+                  filteredDiscoverUsers.map((u) => {
+                    const isVibing = vibingMap[u.id] ?? u.vibing;
+                    return (
+                      <View key={u.id} style={styles.discoverUserRow}>
+                        <Image
+                          source={u.avatar}
+                          style={styles.userListAvatar}
+                        />
+                        <View style={styles.userListInfo}>
+                          <Text style={styles.userListName}>{u.name}</Text>
+                          <Text style={styles.userListMeta}>{u.meta}</Text>
+                        </View>
+                        <Pressable
+                          style={[
+                            styles.vibeActionPillSmall,
                             isVibing
-                              ? styles.vibeActionTextActive
-                              : styles.vibeActionTextIdle
-                          }
+                              ? styles.vibeActionPillActive
+                              : styles.vibeActionPillIdle,
+                          ]}
+                          onPress={() => toggleVibe(u.id)}
                         >
-                          {isVibing ? "Vibing" : "Vibe"}
-                        </Text>
-                      </Pressable>
-                    </View>
-                  );
-                })}
+                          <Text
+                            style={
+                              isVibing
+                                ? styles.vibeActionTextActive
+                                : styles.vibeActionTextIdle
+                            }
+                          >
+                            {isVibing ? "Vibing" : "Vibe"}
+                          </Text>
+                        </Pressable>
+                      </View>
+                    );
+                  })
+                )}
               </View>
             </View>
 
             {/* Trending Events (283:1938) */}
             <View style={{ gap: 12 }}>
               <View style={styles.sectionHeaderSpread}>
-                <Text style={styles.sectionHeading}>Trending</Text>
+                <Text style={styles.sectionHeading}>Trending Events</Text>
                 <Pressable onPress={() => setActiveTab("events")}>
                   <Text style={styles.showMoreOrange}>Show More</Text>
                 </Pressable>
               </View>
               <View style={{ gap: 12 }}>
-                {TRENDING_EVENTS.map((ev) => (
-                  <Pressable
-                    key={ev.id}
-                    style={styles.discoverEventCard}
-                    onPress={() => setSubScreen("event-details")}
-                  >
-                    <Image
-                      source={FIGMA_IMAGES.event_thumb}
-                      style={styles.discoverEventThumb}
-                    />
-                    <View style={{ flex: 1, gap: 2 }}>
-                      <Text style={styles.discoverEventVenue}>{ev.venue}</Text>
-                      <Text style={styles.discoverEventTitle}>{ev.title}</Text>
-                      <Text style={styles.discoverEventVenue}>{ev.meta}</Text>
-                    </View>
-                  </Pressable>
-                ))}
+                {filteredDiscoverEvents.length === 0 ? (
+                  <Text style={styles.emptySearchText}>No matching events</Text>
+                ) : (
+                  filteredDiscoverEvents.map((ev) => (
+                    <Pressable
+                      key={ev.id}
+                      style={styles.discoverEventCard}
+                      onPress={() => {
+                        setSelectedEventId(eventsList[0].id);
+                        setSubScreen("event-details");
+                      }}
+                    >
+                      <Image
+                        source={FIGMA_IMAGES.event_thumb}
+                        style={styles.discoverEventThumb}
+                      />
+                      <View style={{ flex: 1, gap: 2 }}>
+                        <Text style={styles.discoverEventVenue}>
+                          {ev.venue}
+                        </Text>
+                        <Text style={styles.discoverEventTitle}>
+                          {ev.title}
+                        </Text>
+                        <Text style={styles.discoverEventVenue}>{ev.meta}</Text>
+                      </View>
+                    </Pressable>
+                  ))
+                )}
               </View>
             </View>
           </View>
         </ScrollView>
       )}
 
-      {/* ── TAB 3: EVENTS (283:2042) ── */}
+      {/* ── TAB 3: EVENTS (283:2042 / 283:2696 / 283:2866) ── */}
       {activeTab === "events" && (
         <ScrollView
           contentContainerStyle={{ paddingTop: topPad, paddingBottom: 96 }}
           showsVerticalScrollIndicator={false}
         >
           <View style={[styles.tabHeaderBlock, { paddingHorizontal: 20 }]}>
-            <Text style={styles.tabScreenTitle}>Events</Text>
+            <View style={styles.sectionHeaderSpread}>
+              <Text style={styles.tabScreenTitle}>Events</Text>
+              <Pressable
+                style={styles.smallOrangePillBtn}
+                onPress={() => setSubScreen("create-event")}
+              >
+                <Text style={styles.smallOrangePillText}>+ Create Event</Text>
+              </Pressable>
+            </View>
             <View style={styles.searchPill}>
               <TextInput
                 style={styles.searchInput}
@@ -1755,93 +2728,184 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
                 placeholder="Search events, venues..."
                 placeholderTextColor="rgba(255,255,255,0.4)"
               />
-              <FigmaSvg name="icon_search_orange" />
+              {eventsSearch.length > 0 ? (
+                <Pressable onPress={() => setEventsSearch("")} hitSlop={8}>
+                  <FigmaSvg name="icon_close" width={16} height={16} />
+                </Pressable>
+              ) : (
+                <FigmaSvg name="icon_search_orange" />
+              )}
             </View>
+
+            {/* Upcoming / Past Timeline Filter (283:2696 & 283:2866) */}
+            <View style={styles.twoTabRow}>
+              <Pressable
+                style={[
+                  styles.twoTabItem,
+                  eventsTimeFilter === "upcoming"
+                    ? styles.twoTabItemActive
+                    : styles.twoTabItemInactive,
+                ]}
+                onPress={() => setEventsTimeFilter("upcoming")}
+              >
+                <Text
+                  style={
+                    eventsTimeFilter === "upcoming"
+                      ? styles.twoTabTextActive
+                      : styles.twoTabTextInactive
+                  }
+                >
+                  Upcoming
+                </Text>
+              </Pressable>
+              <Pressable
+                style={[
+                  styles.twoTabItem,
+                  eventsTimeFilter === "past"
+                    ? styles.twoTabItemActive
+                    : styles.twoTabItemInactive,
+                ]}
+                onPress={() => setEventsTimeFilter("past")}
+              >
+                <Text
+                  style={
+                    eventsTimeFilter === "past"
+                      ? styles.twoTabTextActive
+                      : styles.twoTabTextInactive
+                  }
+                >
+                  Past Events
+                </Text>
+              </Pressable>
+            </View>
+
+            {/* Category Filter Chips */}
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ gap: 8 }}
+            >
+              {EVENT_FILTER_CATEGORIES.map((cat) => {
+                const active = eventsCategoryFilter === cat;
+                return (
+                  <Pressable
+                    key={cat}
+                    style={[
+                      styles.trendingTagPill,
+                      active && styles.trendingTagPillActive,
+                    ]}
+                    onPress={() => setEventsCategoryFilter(cat)}
+                  >
+                    <Text style={styles.trendingTagText}>{cat}</Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
           </View>
 
-          <View style={{ gap: 12, marginTop: 8 }}>
-            {[1, 2].map((idx) => (
-              <Pressable
-                key={idx}
-                style={styles.eventFeedCard}
-                onPress={() => setSubScreen("event-details")}
-              >
-                <View style={styles.postAuthorLeft}>
-                  <Image
-                    source={FIGMA_IMAGES.avatar_maya}
-                    style={styles.postAuthorAvatar}
-                  />
-                  <View style={{ gap: 4 }}>
-                    <Text style={styles.postAuthorName}>Maya Chen</Text>
-                    <Text style={styles.postAuthorHandle}>
-                      @maya_vibes · 2h ago
-                    </Text>
-                  </View>
-                </View>
-
-                <View style={styles.eventFeedBannerWrap}>
-                  <Image
-                    source={FIGMA_IMAGES.post_1}
-                    style={styles.eventFeedBannerImg}
-                    resizeMode="cover"
-                  />
-                  <View style={styles.eventBannerDots}>
-                    <FigmaSvg name="pagination_dots" />
-                  </View>
-                </View>
-
-                <View style={styles.eventFeedInfoBlock}>
-                  <View style={{ gap: 4 }}>
-                    <Text style={styles.ticketEventTitle}>
-                      Sunset Groove: A Summer Festival
-                    </Text>
-                    <View style={styles.eventMetaInlineRow}>
-                      <View style={styles.eventMetaItem}>
-                        <FigmaSvg name="icon_pin_small" />
-                        <Text style={styles.eventMetaText}>Warehouse 23</Text>
-                      </View>
-                      <View style={styles.eventMetaItem}>
-                        <FigmaSvg name="icon_clock_small" />
-                        <Text style={styles.eventMetaText}>10:00 PM</Text>
-                      </View>
+          <View style={{ gap: 12, marginTop: 4 }}>
+            {filteredEventsFeed.length === 0 ? (
+              <Text style={[styles.emptySearchText, { paddingHorizontal: 20 }]}>
+                No events match your filter.
+              </Text>
+            ) : (
+              filteredEventsFeed.map((ev) => (
+                <Pressable
+                  key={ev.id}
+                  style={styles.eventFeedCard}
+                  onPress={() => {
+                    setSelectedEventId(ev.id);
+                    setAboutExpanded(false);
+                    setSubScreen("event-details");
+                  }}
+                >
+                  <View style={styles.postAuthorLeft}>
+                    <Image
+                      source={ev.hostAvatar}
+                      style={styles.postAuthorAvatar}
+                    />
+                    <View style={{ gap: 4, flex: 1 }}>
+                      <Text style={styles.postAuthorName}>{ev.hostName}</Text>
+                      <Text style={styles.postAuthorHandle}>
+                        @{ev.hostUsername} · {ev.timeAgo}
+                      </Text>
+                    </View>
+                    <View style={styles.eventCatTag}>
+                      <Text style={styles.eventCatTagText}>{ev.category}</Text>
                     </View>
                   </View>
 
-                  <View style={styles.goingRow}>
-                    <View style={styles.attendeeStack}>
-                      <Image
-                        source={FIGMA_IMAGES.attendee_1}
-                        style={[styles.attendeeAvatar, { marginLeft: 0 }]}
-                      />
-                      <Image
-                        source={FIGMA_IMAGES.attendee_2}
-                        style={styles.attendeeAvatar}
-                      />
-                      <Image
-                        source={FIGMA_IMAGES.attendee_3}
-                        style={styles.attendeeAvatar}
-                      />
+                  <View style={styles.eventFeedBannerWrap}>
+                    <Image
+                      source={ev.banner}
+                      style={styles.eventFeedBannerImg}
+                      resizeMode="cover"
+                    />
+                    <View style={styles.eventBannerDots}>
+                      <FigmaSvg name="pagination_dots" />
                     </View>
-                    <Text style={styles.goingCountWhite}>342 going</Text>
                   </View>
-                </View>
 
-                <View style={styles.eventCardFooter}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.priceBigText}>$60</Text>
-                    <Text style={styles.priceSubLabel}>Price</Text>
+                  <View style={styles.eventFeedInfoBlock}>
+                    <View style={{ gap: 4 }}>
+                      <Text style={styles.ticketEventTitle}>{ev.title}</Text>
+                      <View style={styles.eventMetaInlineRow}>
+                        <View style={styles.eventMetaItem}>
+                          <FigmaSvg name="icon_pin_small" />
+                          <Text style={styles.eventMetaText}>{ev.venue}</Text>
+                        </View>
+                        <View style={styles.eventMetaItem}>
+                          <FigmaSvg name="icon_clock_small" />
+                          <Text style={styles.eventMetaText}>
+                            {ev.timeLabel}
+                          </Text>
+                        </View>
+                      </View>
+                    </View>
+
+                    <View style={styles.goingRow}>
+                      <View style={styles.attendeeStack}>
+                        <Image
+                          source={FIGMA_IMAGES.attendee_1}
+                          style={[styles.attendeeAvatar, { marginLeft: 0 }]}
+                        />
+                        <Image
+                          source={FIGMA_IMAGES.attendee_2}
+                          style={styles.attendeeAvatar}
+                        />
+                        <Image
+                          source={FIGMA_IMAGES.attendee_3}
+                          style={styles.attendeeAvatar}
+                        />
+                      </View>
+                      <Text style={styles.goingCountWhite}>
+                        {ev.goingCount} going
+                      </Text>
+                    </View>
                   </View>
-                  <Pressable
-                    style={styles.smallOrangePillBtn}
-                    onPress={() => setSubScreen("select-ticket")}
-                  >
-                    <Text style={styles.smallOrangePillText}>
-                      Purchas & RSVP
-                    </Text>
-                  </Pressable>
-                </View>
-              </Pressable>
-            ))}
+
+                  <View style={styles.eventCardFooter}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.priceBigText}>
+                        {ev.isFree ? "Free" : `$${ev.startingPrice}`}
+                      </Text>
+                      <Text style={styles.priceSubLabel}>Price</Text>
+                    </View>
+                    <Pressable
+                      style={styles.smallOrangePillBtn}
+                      onPress={() => {
+                        setSelectedEventId(ev.id);
+                        setSubScreen("select-ticket");
+                      }}
+                    >
+                      <Text style={styles.smallOrangePillText}>
+                        Purchase & RSVP
+                      </Text>
+                    </Pressable>
+                  </View>
+                </Pressable>
+              ))
+            )}
           </View>
         </ScrollView>
       )}
@@ -1867,18 +2931,20 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
           </View>
 
           <View style={styles.profileStatsContainer}>
-            {/* Avatar + Stats (283:1116) */}
+            {/* Avatar + Stats (283:1116 -> tapping avatar opens Profile Photo flow 283:1335) */}
             <View style={styles.profileHeaderStatsRow}>
-              <View style={styles.profileAvatarRingBox}>
+              <Pressable
+                style={styles.profileAvatarRingBox}
+                onPress={() => setProfilePhotoMode("sheet")}
+              >
                 <FigmaSvg name="profile_ring" width={84} height={84} />
-                <Image
-                  source={FIGMA_IMAGES.profile_athik}
-                  style={styles.profileMainAvatar}
-                />
-              </View>
+                <Image source={userAvatar} style={styles.profileMainAvatar} />
+              </Pressable>
               <View style={styles.profileCountsRow}>
                 <View style={styles.profileCountItem}>
-                  <Text style={styles.profileCountNumber}>5</Text>
+                  <Text style={styles.profileCountNumber}>
+                    {posts.length + 3}
+                  </Text>
                   <Text style={styles.profileCountLabel}>Posts</Text>
                 </View>
                 <Pressable
@@ -1908,16 +2974,19 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
             <View style={{ gap: 16, width: "100%" }}>
               <View style={{ gap: 4 }}>
                 <Text style={styles.profileDisplayName}>
-                  {session?.profile?.display_name || "Md. Athik Foisal"}
+                  {editFullName || session?.profile?.display_name || "Md. Athik Foisal"}
                 </Text>
                 <Text style={styles.profileHandleText}>
-                  @{session?.profile?.username || "athik_foisal"}
+                  {editUsername.startsWith("@")
+                    ? editUsername
+                    : `@${editUsername || "athik_foisal"}`}
                 </Text>
               </View>
 
               <View style={{ gap: 12 }}>
                 <Text style={styles.profileBioText}>
-                  {session?.profile?.bio ||
+                  {editBio ||
+                    session?.profile?.bio ||
                     "🔥 Living for the moment. Events curator & nightlife enthusiast. NYC 🗽"}
                 </Text>
                 <View style={styles.cardDivider} />
@@ -1987,21 +3056,50 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
             </Pressable>
           </View>
 
-          {/* 3x3 Gallery (283:1175) */}
-          <View style={styles.profileGalleryBox}>
-            {GALLERY_ROWS.map((row, rIdx) => (
-              <View key={rIdx} style={styles.profileGalleryRow}>
-                {row.map((imgSource, cIdx) => (
+          {/* Posts 3x3 Gallery OR User's Events List */}
+          {profileTab === "posts" ? (
+            <View style={styles.profileGalleryBox}>
+              {GALLERY_ROWS.map((row, rIdx) => (
+                <View key={rIdx} style={styles.profileGalleryRow}>
+                  {row.map((imgSource, cIdx) => (
+                    <Image
+                      key={cIdx}
+                      source={imgSource}
+                      style={styles.profileGalleryImg}
+                      resizeMode="cover"
+                    />
+                  ))}
+                </View>
+              ))}
+            </View>
+          ) : (
+            <View style={{ paddingHorizontal: 20, paddingTop: 14, gap: 12 }}>
+              {eventsList.map((ev) => (
+                <Pressable
+                  key={ev.id}
+                  style={styles.discoverEventCard}
+                  onPress={() => {
+                    setSelectedEventId(ev.id);
+                    setSubScreen("event-details");
+                  }}
+                >
                   <Image
-                    key={cIdx}
-                    source={imgSource}
-                    style={styles.profileGalleryImg}
-                    resizeMode="cover"
+                    source={ev.banner}
+                    style={styles.discoverEventThumb}
                   />
-                ))}
-              </View>
-            ))}
-          </View>
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text style={styles.discoverEventVenue}>
+                      {ev.venue} · {ev.status === "upcoming" ? "Upcoming" : "Past"}
+                    </Text>
+                    <Text style={styles.discoverEventTitle}>{ev.title}</Text>
+                    <Text style={styles.discoverEventVenue}>
+                      {ev.isFree ? "Free" : `$${ev.startingPrice}`} · {ev.dateLabel}
+                    </Text>
+                  </View>
+                </Pressable>
+              ))}
+            </View>
+          )}
         </ScrollView>
       )}
 
@@ -2069,10 +3167,10 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
             </Text>
           </Pressable>
 
-          {/* Center Create (+) Button (283:1022) */}
+          {/* Center Create (+) Button (283:1022 -> opens Create Post / Story / Event Sheet) */}
           <Pressable
             style={styles.bottomNavPlusBtn}
-            onPress={() => setSubScreen("create-post")}
+            onPress={() => setCreateMenuOpen(true)}
           >
             <Svg
               width={36}
@@ -2218,7 +3316,13 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
 
             <Pressable
               style={styles.profileMenuItem}
-              onPress={() => setProfileMenuOpen(false)}
+              onPress={() => {
+                setProfileMenuOpen(false);
+                handleShareText(
+                  `Check out ${editFullName} (${editUsername}) on LIT Social!`,
+                  "Profile shared!",
+                );
+              }}
             >
               <FigmaSvg name="menu_share_profile" />
               <Text style={styles.profileMenuItemText}>Share Profile</Text>
@@ -2226,7 +3330,10 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
 
             <Pressable
               style={styles.profileMenuItem}
-              onPress={() => setProfileMenuOpen(false)}
+              onPress={() => {
+                setProfileMenuOpen(false);
+                showToast(`Copied https://litsocial.app/${editUsername.replace(/^@/, "")}`);
+              }}
             >
               <FigmaSvg name="menu_copy_link" />
               <Text style={styles.profileMenuItemText}>Copy Profile Link</Text>
@@ -2246,9 +3353,189 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
         </View>
       )}
 
+      {/* ── CREATE SHEET (Post / Story / Event Switcher from Center + Button) ── */}
+      {createMenuOpen && (
+        <View style={styles.sheetBackdrop}>
+          <Pressable
+            style={{ flex: 1, width: "100%" }}
+            onPress={() => setCreateMenuOpen(false)}
+          />
+          <View style={styles.profileMenuSheet}>
+            <View style={styles.profileMenuHeader}>
+              <Text style={styles.tabScreenTitle}>Create</Text>
+              <Pressable
+                style={styles.profileMenuCloseBtn}
+                onPress={() => setCreateMenuOpen(false)}
+              >
+                <FigmaSvg name="icon_close" width={16} height={16} />
+              </Pressable>
+            </View>
+            <Pressable
+              style={styles.profileMenuItem}
+              onPress={() => {
+                setCreateMenuOpen(false);
+                setSubScreen("create-post");
+              }}
+            >
+              <View style={styles.createSheetIcon}>
+                <FigmaSvg name="post_media_upload" width={18} height={18} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.profileMenuItemText}>Create Post</Text>
+                <Text style={styles.eventMetaText}>
+                  Share photos, tag friends, add location & link events
+                </Text>
+              </View>
+            </Pressable>
+            <Pressable
+              style={styles.profileMenuItem}
+              onPress={() => {
+                setCreateMenuOpen(false);
+                setSubScreen("create-story");
+              }}
+            >
+              <View style={styles.createSheetIcon}>
+                <FigmaSvg name="icon_camera" width={18} height={18} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.profileMenuItemText}>Create Story</Text>
+                <Text style={styles.eventMetaText}>
+                  Add custom fonts, colors & light up your flame ring
+                </Text>
+              </View>
+            </Pressable>
+            <Pressable
+              style={styles.profileMenuItem}
+              onPress={() => {
+                setCreateMenuOpen(false);
+                setSubScreen("create-event");
+              }}
+            >
+              <View style={styles.createSheetIcon}>
+                <FigmaSvg name="icon_calendar_event" width={18} height={18} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.profileMenuItemText}>Create Event</Text>
+                <Text style={styles.eventMetaText}>
+                  Set schedule, highlights, tickets & publish live
+                </Text>
+              </View>
+            </Pressable>
+          </View>
+        </View>
+      )}
+
+      {/* ── POST OPTIONS MENU SHEET ── */}
+      {postMenuId && (
+        <View style={styles.sheetBackdrop}>
+          <Pressable
+            style={{ flex: 1, width: "100%" }}
+            onPress={() => setPostMenuId(null)}
+          />
+          <View style={styles.profileMenuSheet}>
+            <Pressable
+              style={styles.profileMenuItem}
+              onPress={() => {
+                setPostMenuId(null);
+                showToast("Post link copied!");
+              }}
+            >
+              <FigmaSvg name="menu_copy_link" />
+              <Text style={styles.profileMenuItemText}>Copy Post Link</Text>
+            </Pressable>
+            <Pressable
+              style={styles.profileMenuItem}
+              onPress={() => {
+                setPosts((prev) => prev.filter((p) => p.id !== postMenuId));
+                setPostMenuId(null);
+                showToast("Post hidden from feed");
+              }}
+            >
+              <FigmaSvg name="settings_trash" />
+              <Text style={styles.settingsDangerText}>Hide / Report Post</Text>
+            </Pressable>
+          </View>
+        </View>
+      )}
+
+      {/* ── COMMENTS BOTTOM SHEET ── */}
+      {commentsPostId && (
+        <View style={styles.sheetBackdrop}>
+          <Pressable
+            style={{ flex: 1, width: "100%" }}
+            onPress={() => setCommentsPostId(null)}
+          />
+          <View style={[styles.profileMenuSheet, { maxHeight: "65%" }]}>
+            <View style={styles.profileMenuHeader}>
+              <Text style={styles.tabScreenTitle}>Comments</Text>
+              <Pressable
+                style={styles.profileMenuCloseBtn}
+                onPress={() => setCommentsPostId(null)}
+              >
+                <FigmaSvg name="icon_close" width={16} height={16} />
+              </Pressable>
+            </View>
+            <ScrollView
+              style={{ maxHeight: 240 }}
+              contentContainerStyle={{ paddingVertical: 10, gap: 12 }}
+            >
+              {(postCommentsMap[commentsPostId] ?? []).length === 0 ? (
+                <Text style={styles.eventMetaText}>
+                  Be the first to comment on this vibe!
+                </Text>
+              ) : (
+                (postCommentsMap[commentsPostId] ?? []).map((c) => (
+                  <View key={c.id} style={{ gap: 2 }}>
+                    <View style={styles.sectionHeaderSpread}>
+                      <Text style={styles.postAuthorName}>@{c.author}</Text>
+                      <Text style={styles.eventMetaText}>{c.timeAgo}</Text>
+                    </View>
+                    <Text style={styles.postCaption}>{c.text}</Text>
+                  </View>
+                ))
+              )}
+            </ScrollView>
+            <View style={styles.storyReplyBar}>
+              <View style={styles.searchPill}>
+                <TextInput
+                  style={styles.searchInput}
+                  value={commentInput}
+                  onChangeText={setCommentInput}
+                  placeholder="Write a comment..."
+                  placeholderTextColor="rgba(255,255,255,0.45)"
+                  onSubmitEditing={handleAddComment}
+                />
+              </View>
+              <Pressable
+                style={styles.smallOrangePillBtn}
+                onPress={handleAddComment}
+              >
+                <Text style={styles.smallOrangePillText}>Send</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      )}
+
+      {/* ── PROFILE PHOTO FLOW (283:1335, 283:1444, 283:1474, 283:1524) ── */}
+      {profilePhotoMode && (
+        <ProfilePhotoFlow
+          mode={profilePhotoMode}
+          currentAvatar={userAvatar}
+          topPad={topPad}
+          bottomPad={bottomPad}
+          onChangeMode={setProfilePhotoMode}
+          onClose={() => setProfilePhotoMode(null)}
+          onSaveAvatar={(nextAvatar) => {
+            setUserAvatar(nextAvatar);
+            showToast("Profile photo updated!");
+          }}
+        />
+      )}
+
       {/* ── INSTAGRAM-STYLE FULL-SCREEN STORY VIEWER ── */}
-      {activeStoryIndex !== null && FLAME_STORIES[activeStoryIndex] && (() => {
-        const currentStory = FLAME_STORIES[activeStoryIndex];
+      {activeStoryIndex !== null && stories[activeStoryIndex] && (() => {
+        const currentStory = stories[activeStoryIndex];
         const isStoryLiked = !!storyLikedMap[currentStory.id];
         return (
           <View style={styles.storyViewerOverlay}>
@@ -2283,7 +3570,7 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
               >
                 {/* Segmented Story Progress Bars */}
                 <View style={styles.storyProgressRow}>
-                  {FLAME_STORIES.map((st, idx) => {
+                  {stories.map((st, idx) => {
                     const isCompleted = idx < activeStoryIndex;
                     const isActive = idx === activeStoryIndex;
                     return (
@@ -2401,6 +3688,16 @@ export function WelcomeScreen({ session }: WelcomeScreenProps) {
           </View>
         );
       })()}
+
+      {/* ── FLOATING DEMO FEEDBACK TOAST ── */}
+      {toastMessage ? (
+        <View
+          style={[styles.toastPill, { top: Math.max(insets.top + 12, 22) }]}
+          pointerEvents="none"
+        >
+          <Text style={styles.toastText}>{toastMessage}</Text>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -3981,5 +5278,174 @@ const styles = StyleSheet.create({
     fontSize: 12,
     textAlign: "center",
     marginTop: 24,
+  },
+  notifUnreadPill: {
+    position: "absolute",
+    top: 8,
+    right: 8,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: "#ED4113",
+  },
+  createPostTagBtnActive: {
+    backgroundColor: "rgba(237,65,19,0.22)",
+    borderWidth: 1,
+    borderColor: "#ED4113",
+  },
+  trendingTagPillActive: {
+    backgroundColor: "rgba(237,65,19,0.22)",
+    borderBottomColor: "#ED4113",
+  },
+  emptySearchText: {
+    color: "rgba(255,255,255,0.5)",
+    fontSize: 13,
+    paddingVertical: 14,
+    textAlign: "center",
+  },
+  bookmarkWrap: {
+    padding: 4,
+    borderRadius: 8,
+  },
+  bookmarkWrapActive: {
+    backgroundColor: "rgba(237,65,19,0.24)",
+  },
+  eventCatTag: {
+    backgroundColor: "rgba(237,65,19,0.16)",
+    borderRadius: 88,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  eventCatTagText: {
+    color: "#ED4113",
+    fontSize: 11,
+    fontWeight: "600",
+  },
+  ticketSuccessWrap: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 24,
+    gap: 14,
+  },
+  ticketSuccessBadge: {
+    width: 84,
+    height: 84,
+    borderRadius: 42,
+    backgroundColor: "rgba(237,65,19,0.16)",
+    borderWidth: 1,
+    borderColor: "rgba(237,65,19,0.4)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  ticketSuccessTitle: {
+    color: "#FFFFFF",
+    fontSize: 24,
+    fontWeight: "600",
+    textAlign: "center",
+  },
+  ticketSuccessDesc: {
+    color: "rgba(255,255,255,0.72)",
+    fontSize: 14,
+    lineHeight: 20,
+    textAlign: "center",
+  },
+  ticketIdCard: {
+    width: "100%",
+    backgroundColor: "rgba(255,255,255,0.05)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.1)",
+    borderRadius: 20,
+    padding: 16,
+    gap: 8,
+    alignItems: "center",
+    marginTop: 8,
+  },
+  ticketIdLabel: {
+    color: "rgba(255,255,255,0.55)",
+    fontSize: 12,
+  },
+  ticketIdValue: {
+    color: "#ED4113",
+    fontSize: 20,
+    fontWeight: "700",
+    letterSpacing: 1,
+  },
+  ticketIdMeta: {
+    color: "rgba(255,255,255,0.8)",
+    fontSize: 13,
+  },
+  createSheetIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: "rgba(237,65,19,0.16)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  demoModalBackdrop: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: "rgba(7,7,14,0.75)",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 20,
+    zIndex: 95,
+  },
+  demoModalCard: {
+    width: "100%",
+    maxWidth: 340,
+    backgroundColor: "#0D0D18",
+    borderRadius: 26,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.1)",
+    padding: 20,
+    gap: 14,
+    alignItems: "center",
+    overflow: "hidden",
+  },
+  demoModalTitle: {
+    color: "#FFFFFF",
+    fontSize: 19,
+    fontWeight: "600",
+    textAlign: "center",
+  },
+  demoModalDesc: {
+    color: "rgba(255,255,255,0.72)",
+    fontSize: 13,
+    lineHeight: 19,
+    textAlign: "center",
+  },
+  demoModalRow: {
+    flexDirection: "row",
+    gap: 10,
+    width: "100%",
+    marginTop: 4,
+  },
+  dangerFullBtn: {
+    backgroundColor: "#EF4444",
+    borderRadius: 88,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  toastPill: {
+    position: "absolute",
+    alignSelf: "center",
+    backgroundColor: "rgba(20,20,34,0.95)",
+    borderWidth: 1,
+    borderColor: "#ED4113",
+    borderRadius: 88,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    zIndex: 120,
+  },
+  toastText: {
+    color: "#FFFFFF",
+    fontSize: 13,
+    fontWeight: "500",
   },
 });

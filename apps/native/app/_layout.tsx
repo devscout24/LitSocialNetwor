@@ -28,6 +28,7 @@ function StackLayout() {
       }}
     >
       <Stack.Screen name="(drawer)" options={{ headerShown: false }} />
+      <Stack.Screen name="auth/callback" options={{ headerShown: false }} />
       <Stack.Screen name="modal" options={{ title: "Modal", presentation: "modal" }} />
     </Stack>
   );
